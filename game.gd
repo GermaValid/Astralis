@@ -260,6 +260,7 @@ func generate():
 			if cell == far or rng.randf()<0.45:
 				actor("chest",p+Vector3(2,0,-2),"Сундук")
 	inside.hide()
+	level_root = outside
 	assert(visited.size()==9 and doors.size()==8)
 
 func clear_at(p):
@@ -540,6 +541,7 @@ func smoke():
 	interact()
 	assert(weapon==2)
 	var foe = actor("foe",HOME+Vector3.FORWARD*2,"Блуждающий огонь")
+	assert(foe.node.is_visible_in_tree())
 	rig.position = HOME
 	eye.look_at(foe.node.global_position+Vector3.UP*1.35)
 	attack()

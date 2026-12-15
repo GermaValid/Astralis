@@ -5,3 +5,4 @@ android/build/
 *.apk
 *.env
 __pycache__/
+.venv/
