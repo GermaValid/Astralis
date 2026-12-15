@@ -24,6 +24,7 @@ jobs:
           godot --version
       - name: Test world
         run: |
+          python3 -m py_compile server/voice.py
           godot --headless --import 2>&1 | tee /tmp/import.log
           godot --headless --xr-mode off --quit-after 200 -- --smoke 2>&1 | tee /tmp/test.log
           grep -q ASTRALIS_OK /tmp/test.log
@@ -45,6 +46,9 @@ jobs:
           godot --headless --install-android-build-template --export-debug Quest build/Astralis.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify build/Astralis.apk
           unzip -l build/Astralis.apk | grep arm64-v8a
+          apkanalyzer manifest print build/Astralis.apk > /tmp/manifest.xml
+          grep -iE 'openxr|oculus.intent.category.VR' /tmp/manifest.xml
+          grep RECORD_AUDIO /tmp/manifest.xml
       - uses: actions/upload-artifact@v4
         with:
           name: Astralis-Quest

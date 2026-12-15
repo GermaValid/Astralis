@@ -1,9 +1,11 @@
 config_version=5
 [application]
+run/disable_stdout=false
 config/name="Astralis"
 run/main_scene="res://world.tscn"
 config/features=PackedStringArray("4.6", "Mobile")
 [audio]
+general/text_to_speech=true
 driver/enable_input=true
 [xr]
 openxr/enabled=true
@@ -12,3 +14,10 @@ shaders/enabled=true
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
 textures/vram_compression/import_etc2_astc=true
+[display]
+window/size/mode=0
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/energy_saving/keep_screen_on=true

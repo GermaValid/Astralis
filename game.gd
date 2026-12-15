@@ -41,6 +41,7 @@ func _ready():
 	rig.add_child(eye)
 	for hand in [left,right]:
 		hand.tracker = "left_hand" if hand == left else "right_hand"
+		hand.pose = "aim"
 		rig.add_child(hand)
 	if vr:
 		get_viewport().use_xr = true
@@ -105,9 +106,11 @@ var in_depth = false
 var level_root
 var outside
 var inside
-var flash
-var exit_pos
 var spawned = 0
+var victory = false
+var moon
+var dial
+var skill_ready = 0.0
 
 func group(parent,p):
 	var node = Node3D.new()
@@ -202,7 +205,7 @@ func generate():
 			continue
 		var h = rng.randf_range(2.6,6)
 		block(p+Vector3.UP*0.7,Vector3(0.46,1.4,0.46),"563e37")
-		shape(outside,p+Vector3.UP*(1+h/2),Vector3(h*0.65,h,h*0.65),["246051","214f54","41745b"].pick_random(),6,0)
+		shape(outside,p+Vector3.UP*(1+h/2),Vector3(h*0.65,h,h*0.65),["246051","214f54","41745b"][rng.randi_range(0,2)],6,0)
 	for i in 36:
 		var p = Vector3(rng.randf_range(-18,18),0,rng.randf_range(7,24) if i%2 else rng.randf_range(-26,-11))
 		if clear_at(p):
@@ -402,11 +405,16 @@ func attack():
 	if target==null:
 		return
 	var bonus = (role==0 and w[2]<4) or (role==2 and weapon in [2,9]) or (role==3 and weapon in [3,8])
-	target.life -= int(w[1]*(1.35 if bonus else 1.0))+int(xp/100.0)*2
+	target.life -= int((2 if time<marked else 1)*w[1]*(1.35 if bonus else 1.0))+int(xp/100.0)*2
 	target.node.scale = Vector3(1.15,0.78,1.15)
 	if target.life<=0:
 		target.node.hide()
 		target.wake = time+45
+		if target.max==110 and not victory:
+			victory = true
+			gold += 60
+			xp += 100
+			say("Затмение снято! +60 монет • +100 опыта")
 		gold += 3
 		xp += 15
 		progress("foe")
@@ -434,6 +442,9 @@ func update_actors(dt):
 			if d<best and open_line(player,n.position):
 				best = d
 				nearby = a
+			continue
+		if time<vanish:
+			a.wind = false
 			continue
 		if d>10:
 			continue
@@ -470,7 +481,7 @@ func save_game():
 		return
 	var f = FileAccess.open("user://journey.save",FileAccess.WRITE)
 	if f:
-		f.store_var([seed_id,role,gold,xp,herbs,ore,weapon,owned,quest,clock,hp])
+		f.store_var([seed_id,role,gold,xp,herbs,ore,weapon,owned,quest,clock,hp,victory])
 
 var testing = false
 func start():
@@ -478,7 +489,7 @@ func start():
 	seed_id = 721 if testing else randi()
 	if not testing and FileAccess.file_exists("user://journey.save"):
 		var data = FileAccess.open("user://journey.save",FileAccess.READ).get_var()
-		if data is Array and data.size()==11:
+		if data is Array and data.size()>=11:
 			seed_id = data[0]
 			role = data[1]
 			gold = data[2]
@@ -490,9 +501,12 @@ func start():
 			quest = data[8]
 			clock = data[9]
 			hp = data[10]
+			victory = data.size()>11 and data[11]
 	rng.seed = seed_id
 	rig.position = HOME
 	generate()
+	setup_voice()
+	landmarks()
 	hud = label(eye,Vector3(0,-0.34,-1.45),"",0.00072)
 	hud.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	hud.no_depth_test = true
@@ -501,6 +515,8 @@ func start():
 	equip()
 	if testing:
 		smoke()
+	else:
+		say("ASTRALIS • Найди Иву, затем победи Стража в северном склепе")
 
 func smoke():
 	assert(clear_at(HOME))
@@ -516,6 +532,19 @@ func smoke():
 	assert(clear_at(CELLAR))
 	teleport(false)
 	update_actors(0.016)
+	nearby = actors[2]
+	interact()
+	assert(role==1 and weapon==1)
+	nearby = actors[1]
+	offer = 2
+	interact()
+	assert(weapon==2)
+	var foe = actor("foe",HOME+Vector3.FORWARD*2,"Блуждающий огонь")
+	rig.position = HOME
+	attack()
+	assert(foe.life<foe.max)
+	foe.node.hide()
+	assert(not open_line(HOME,Vector3(0,0,-10)))
 	print("ASTRALIS_OK ",actors.size()," actors")
 	get_tree().quit()
 
@@ -559,6 +588,8 @@ func _physics_process(dt):
 			if clear_at(eye.global_position+offset):
 				rig.position += offset
 	update_actors(dt)
+	voice_tick()
+	adventure_tick()
 	if pressed("use",right.is_button_pressed("ax_button") if vr else Input.is_key_pressed(KEY_E)):
 		interact()
 	if pressed("alt",right.is_button_pressed("by_button") if vr else Input.is_key_pressed(KEY_Q)):
@@ -570,8 +601,119 @@ func _physics_process(dt):
 	var hint = "A/E • лечение   B/Q • сменить предмет"
 	if nearby:
 		hint = "A/E • "+nearby.title
+		if nearby.kind in ["inn","class","shop"]:
+			hint += "   X/V • говорить"
 		if nearby.kind=="shop":
 			hint = "B/Q ▸   A/E • "+("продать всё сырьё" if offer==0 else GEAR[offer][0]+"  "+str(GEAR[offer][4])+" мон.")
 	hud.text = "%s %d  ·  HP %d/%d  ·  %d мон.  ·  травы %d  ·  руда %d\n%s\n%s"%[ROLES[role],1+int(xp/100.0),hp,max_hp(),gold,herbs,ore,task_text(),hint]
+	var cardinal = ["С","СЗ","З","ЮЗ","Ю","ЮВ","В","СВ"][posmod(roundi(eye.global_basis.get_euler().y*4/PI),8)]
+	hud.text += "\n"+cardinal+"  •  "+("Склеп" if in_depth else "Врата %d м"%rig.position.distance_to(GATE))+"   •   "+("Y/R "+TALENTS[role] if skill_ready<=time else "Откат %d с"%ceil(skill_ready-time))
 	if until>time:
 		hud.text += "\n"+notice
+
+var mic = AudioStreamPlayer.new()
+var recorder = AudioEffectRecord.new()
+var http = HTTPRequest.new()
+var speaker = null
+var recording = false
+var started = 0.0
+var waiting = false
+var held = false
+
+func setup_voice():
+	add_child(http)
+	http.timeout = 90
+	http.request_completed.connect(answer)
+	AudioServer.add_bus()
+	var bus = AudioServer.bus_count-1
+	AudioServer.set_bus_name(bus,"Voice")
+	AudioServer.set_bus_mute(bus,true)
+	recorder.format = AudioStreamWAV.FORMAT_16_BITS
+	AudioServer.add_bus_effect(bus,recorder)
+	add_child(mic)
+	mic.bus = "Voice"
+	mic.stream = AudioStreamMicrophone.new()
+
+func voice_tick():
+	var down = left.is_button_pressed("ax_button") if vr else Input.is_key_pressed(KEY_V)
+	if down and not held and not waiting and nearby and nearby.kind in ["inn","class","shop"]:
+		if OS.get_name()=="Android" and not OS.get_granted_permissions().has("android.permission.RECORD_AUDIO"):
+			OS.request_permission("RECORD_AUDIO")
+			say("Разреши микрофон и снова зажми X")
+		else:
+			speaker = nearby
+			started = time
+			recording = true
+			mic.play()
+			recorder.set_recording_active(true)
+	held = down
+	if recording:
+		say("● Говори • отпусти X/V для отправки на свой ПК")
+		if not down or time-started>12:
+			recording = false
+			recorder.set_recording_active(false)
+			mic.stop()
+			var wav = recorder.get_recording()
+			if time-started<0.35 or wav==null or wav.data.is_empty():
+				say("Не слышно. Удерживай X/V во время разговора.")
+				return
+			var payload = {"npc":speaker.title,"job":speaker.kind,"quest":task_text(),"role":ROLES[role],"rate":wav.mix_rate,"channels":2 if wav.stereo else 1,"pcm":Marshalls.raw_to_base64(wav.data)}
+			waiting = http.request("http://127.0.0.1:8787/talk",["Content-Type: application/json"],HTTPClient.METHOD_POST,JSON.stringify(payload))==OK
+			say("Слушаю…" if waiting else "Голосовой сервер недоступен")
+
+func answer(result,code,_headers,body):
+	waiting = false
+	if result!=HTTPRequest.RESULT_SUCCESS or code!=200:
+		say("Нет ответа с ПК • A/E для обычного взаимодействия")
+		return
+	var reply = JSON.parse_string(body.get_string_from_utf8())
+	if not reply is Dictionary or not reply.has("text"):
+		return
+	if speaker==nearby and speaker.kind=="inn" and reply.get("contract",false) and (quest.is_empty() or (quest.owner==speaker.title and quest.count>=quest.need)):
+		interact()
+	var words = str(reply.text).left(220)
+	say(speaker.title+" • "+words)
+	until = time+12
+	var voices = DisplayServer.tts_get_voices_for_language("ru")
+	if voices.size():
+		DisplayServer.tts_speak(words,voices[0],80,1.0,1.0,0,true)
+
+const TALENTS = ["Второе дыхание","Ускользание","Вспышка","Метка"]
+var vanish = 0.0
+var marked = 0.0
+
+func adventure_tick():
+	moon.position = rig.position+Vector3(32,26,-50)
+	moon.visible = not in_depth and clock>=0.5
+	dial.rotation.y = -rig.rotation.y
+	if pressed("power",left.is_button_pressed("by_button") if vr else Input.is_key_pressed(KEY_R)) and skill_ready<=time:
+		skill_ready = time+16
+		match role:
+			0:
+				hp = min(max_hp(),hp+40)
+			1:
+				vanish = time+6
+			2:
+				for a in actors:
+					if a.kind=="foe" and a.wake==0 and a.node.position.distance_to(rig.position)<5 and open_line(rig.position,a.node.position):
+						a.life = max(1,a.life-25)
+						a.wind = false
+						a.hit = time+3
+			3:
+				marked = time+7
+		say(TALENTS[role])
+
+func landmarks():
+	moon = shape(self,Vector3.ZERO,Vector3.ONE*7,"fff5cc",24,1,true)
+	moon.rotation.x = PI/2
+	dial = group(rig,Vector3(0,1.05,0))
+	shape(dial,Vector3(0,0,-0.36),Vector3(0.06,0.02,0.13),"6ffff1",4,0,true).rotation.x = -PI/2
+	if vr:
+		shape(left,Vector3.ZERO,Vector3(0.09,0.09,0.16),"266568",8)
+		shape(left,Vector3(0,0.05,0),Vector3(0.064,0.025,0.07),"92ffe6",6,1,true)
+	shape(right if vr else eye,Vector3(0,0,-1.2),Vector3.ONE*0.006,"fff3bc",6,1,true)
+	for z in range(-27,4,5):
+		var p = Vector3(5.58,0,z)
+		shape(outside,p+Vector3.UP*0.78,Vector3(0.09,1.56,0.09),"663e2f")
+		shape(outside,p+Vector3.UP*1.6,Vector3(0.32,0.52,0.32),"ffb660",6,0.7,true)
+	label(outside,Vector3(4,2.1,1),"↑  Склеп     •     Брод  →")
