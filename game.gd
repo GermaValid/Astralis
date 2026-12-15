@@ -397,7 +397,7 @@ func attack():
 	for a in actors:
 		if a.kind!="foe" or a.wake>0 or not a.node.is_visible_in_tree():
 			continue
-		var delta_pos = a.node.position+Vector3.UP-src.global_position
+		var delta_pos = a.node.position+Vector3.UP*clamp(src.global_position.y,0.65,1.42)-src.global_position
 		var dot = -src.global_basis.z.dot(delta_pos.normalized())
 		if delta_pos.length()<w[2] and dot>best and open_line(src.global_position,a.node.position):
 			target = a
@@ -541,6 +541,7 @@ func smoke():
 	assert(weapon==2)
 	var foe = actor("foe",HOME+Vector3.FORWARD*2,"Блуждающий огонь")
 	rig.position = HOME
+	eye.look_at(foe.node.global_position+Vector3.UP*1.35)
 	attack()
 	assert(foe.life<foe.max)
 	foe.node.hide()

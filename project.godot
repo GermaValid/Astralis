@@ -1,6 +1,7 @@
 config_version=5
 [application]
 run/disable_stdout=false
+config/icon="res://astralis.svg"
 config/name="Astralis"
 run/main_scene="res://world.tscn"
 config/features=PackedStringArray("4.6", "Mobile")
