@@ -1,6 +1,8 @@
 name: Quest APK
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -38,10 +40,9 @@ jobs:
           keytool -genkeypair -keystore "$key" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -validity 10000 -dname "CN=Android Debug"
           settings=$(find ~/.config/godot -name 'editor_settings*.tres' | head -1)
           sed -i "/^\[resource\]/a export/android/android_sdk_path = \"$ANDROID_HOME\"\nexport/android/java_sdk_path = \"$JAVA_HOME\"\nexport/android/debug_keystore = \"$key\"" "$settings"
-          godot --headless --install-android-build-template --quit
       - name: Export and verify
         run: |
-          godot --headless --export-debug Quest build/Astralis.apk
+          godot --headless --install-android-build-template --export-debug Quest build/Astralis.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify build/Astralis.apk
           unzip -l build/Astralis.apk | grep arm64-v8a
       - uses: actions/upload-artifact@v4
